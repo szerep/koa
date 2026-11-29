@@ -261,7 +261,12 @@ function ItemCard({ item, owned, equipped, missing, onBuy, onToggleWear }: ItemC
     <article ref={card} className={`item-card${equipped ? ' is-equipped' : ''}`}>
       <div className="item-card__art">
         {preview ? (
-          <AccessoryThumb frame={preview.frame} box={preview.box} sizes="(min-width: 960px) 150px, (min-width: 600px) 18vw, 24vw" />
+          <AccessoryThumb
+            frame={preview.frame}
+            box={preview.box}
+            thumb={preview.thumb}
+            sizes="(min-width: 960px) 150px, (min-width: 600px) 18vw, 24vw"
+          />
         ) : (
           <span className="item-card__swatch" style={{ background: item.swatch }} aria-hidden="true" />
         )}

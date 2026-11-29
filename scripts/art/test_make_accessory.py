@@ -1,9 +1,11 @@
-"""Tests for make_accessory.py: the hollow (outline) cut and the unchanged checks.
+"""Tests for make_accessory.py: the hollow (outline) cut, the unchanged checks, and the Phase 13
+additions (the light-color rule, the export report with the headroom stop, the overlap report).
 
 Run:  python -I scripts/art/test_make_accessory.py
       KOA_ART_SLOW=1 python -I scripts/art/test_make_accessory.py   (adds the alignment, the hollow
-      end-to-end extracts and the beanie regression, which re-extracts beanie_v02 and compares it
-      with the committed overlay)
+      end-to-end extracts, the synthetic daisy end to end, and the beanie, round-glasses and daisy
+      regressions, which re-extract beanie_v02, round-glasses_v05 and daisy_v01 and compare them with
+      the committed overlays; daisy_v01 is also rebuilt from its source by compose_daisy_v01.py)
 """
 import contextlib
 import importlib.util
@@ -26,6 +28,8 @@ SLOW = os.environ.get("KOA_ART_SLOW") == "1"
 H, W = 1536, 1024
 GLASSES = ma.ITEMS["round-glasses"]
 BEANIE = ma.ITEMS["beanie"]
+DAISY = ma.ITEMS["daisy"]
+ACCESSORIES = ma.ROOT / "public" / "characters" / "accessories"
 LEFT_EYE, RIGHT_EYE = (383, 841), (646, 841)
 
 
@@ -303,6 +307,239 @@ class BeanieRegression(unittest.TestCase):
             new = np.array(Image.open(Path(tmp) / "art" / "beanie@idle.master.png"))
         committed = np.array(Image.open(ma.ROOT / "art/accessories/beanie@idle.master.png"))
         self.assertTrue(np.array_equal(new, committed))
+
+
+@unittest.skipUnless(SLOW, "set KOA_ART_SLOW=1")
+class RoundGlassesRegression(unittest.TestCase):
+    """Phase 13: the color-rule refactor must not change the approved glasses either."""
+
+    def test_round_glasses_v05_extracts_to_the_committed_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            ma.extract("round-glasses", ma.ROOT / "art/accessories/candidates/round-glasses_v05.png",
+                       Path(tmp) / "art", Path(tmp) / "review")
+            new = np.array(Image.open(Path(tmp) / "art" / "round-glasses@idle.master.png"))
+        committed = np.array(Image.open(ma.ROOT / "art/accessories/round-glasses@idle.master.png"))
+        self.assertTrue(np.array_equal(new, committed))
+
+
+@unittest.skipUnless(SLOW, "set KOA_ART_SLOW=1")
+class DaisyRegression(unittest.TestCase):
+    """Phase 13 Step 1: the approved daisy_v01 (composed from the standalone source, approved 2026-11-29)."""
+
+    def test_daisy_v01_extracts_to_the_committed_overlay(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            ma.extract("daisy", ma.ROOT / "art/accessories/candidates/daisy_v01.png", Path(tmp) / "art", Path(tmp) / "review")
+            new = np.array(Image.open(Path(tmp) / "art" / "daisy@idle.master.png"))
+        committed = np.array(Image.open(ma.ROOT / "art/accessories/daisy@idle.master.png"))
+        self.assertTrue(np.array_equal(new, committed))
+
+    def test_daisy_v01_is_rebuilt_from_its_source(self):
+        cspec = importlib.util.spec_from_file_location("compose_daisy_v01", HERE / "compose_daisy_v01.py")
+        compose = importlib.util.module_from_spec(cspec)
+        cspec.loader.exec_module(compose)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rebuilt = compose.compose()
+        tracked = np.array(Image.open(compose.V01).convert("RGBA"))
+        self.assertTrue(np.array_equal(rebuilt, tracked))
+        # Master preserved: outside the flower, every byte is the Master's.
+        master = np.array(Image.open(ma.MASTER).convert("RGBA"))
+        differs = np.any(tracked != master, axis=-1)
+        ys, xs = np.nonzero(differs)
+        x0, y0, x1, y1 = DAISY["region"]
+        self.assertTrue(x0 <= xs.min() and xs.max() < x1 and y0 <= ys.min() and ys.max() < y1)
+
+    def test_daisy_picture_is_rebuilt_from_its_source_at_3x_its_box(self):
+        # The Shop/Wardrobe picture (docs/phase-13/step-1-daisy.md §8): the manifest box at 3x, drawn
+        # from the 664 px source; the in-game frames are separate and unchanged.
+        tspec = importlib.util.spec_from_file_location("make_daisy_thumb", HERE / "make_daisy_thumb.py")
+        thumb = importlib.util.module_from_spec(tspec)
+        tspec.loader.exec_module(thumb)
+        with contextlib.redirect_stdout(io.StringIO()):
+            canvas, webp = thumb.build()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "daisy@thumb.webp"
+            canvas.save(path, "WEBP", **webp)
+            rebuilt = np.array(Image.open(path).convert("RGBA"))
+        tracked = np.array(Image.open(ACCESSORIES / "daisy@thumb.webp").convert("RGBA"))
+        self.assertTrue(np.array_equal(rebuilt, tracked))
+        self.assertEqual(tracked.shape[:2], (252, 258))
+        self.assertEqual(thumb.BOUNDS, ma.measure_bounds(ma.webp(ACCESSORIES / "daisy@idle.webp")[..., 3]))
+        ys, xs = np.nonzero(tracked[..., 3] > 32)
+        self.assertEqual((xs.max() - xs.min() + 1, ys.max() - ys.min() + 1), (206, 206))
+
+
+# --------------------------------------------------------------------------------- Phase 13 Step 1
+
+PETAL, PETAL_SHADE, DAISY_CENTER = (247, 241, 227), (226, 219, 204), (242, 193, 78)
+FUR, INNER_EAR_PINK, HOODIE = (182, 187, 188), (233, 193, 193), (122, 148, 96)
+DAISY_AT = (850, 640)  # Master px: the upper outer rim of Koa's left ear (the viewer's right)
+
+
+def colors(*rgbs):
+    return np.array([rgbs], float)
+
+
+def daisy_shape():
+    """A synthetic daisy: a white flower head (radius 38) with a yellow center (radius 12)."""
+    return disc(*DAISY_AT, 38), disc(*DAISY_AT, 12)
+
+
+class LightNeutralColor(unittest.TestCase):
+    """Addition (a): the daisy's white petals are item colors; Koa's own colors around them aren't."""
+
+    def test_petals_and_center_are_daisy_colors(self):
+        self.assertTrue(ma.item_color_mask(DAISY, colors(PETAL, PETAL_SHADE, DAISY_CENTER)).all())
+
+    def test_fur_pink_inner_ear_and_hoodie_are_not(self):
+        self.assertFalse(ma.item_color_mask(DAISY, colors(FUR, INNER_EAR_PINK, HOODIE)).any())
+
+    def test_items_without_a_light_rule_are_unchanged(self):
+        master = ma.load_rgba(ma.MASTER)[..., :3]
+        hue, sat = ma.hue_sat(master)
+        for cfg in (BEANIE, GLASSES):
+            lo, hi = cfg["hue"]
+            old = (hue >= lo) & (hue <= hi) & (sat >= cfg["min_sat"])
+            self.assertTrue(np.array_equal(ma.item_color_mask(cfg, master), old))
+        self.assertFalse(ma.item_color_mask(BEANIE, colors(PETAL)).any())
+
+    def test_the_petals_are_cut_only_with_the_light_rule(self):
+        head, center = daisy_shape()
+        cand = np.zeros((H, W, 3))
+        cand[head] = PETAL
+        cand[center] = DAISY_CENTER
+        solid, _ = ma.cut_item(DAISY, head, ma.item_color_mask(DAISY, cand), np.ones((H, W)))
+        self.assertGreater(solid[head].mean(), 0.97)
+        # Without it only the small yellow center is in the item's colors: too small to be kept,
+        # so the cut keeps nothing at all.
+        no_light = dict(DAISY, light=None)
+        kept, _ = ma.cut_item(no_light, head, ma.item_color_mask(no_light, cand), np.ones((H, W)))
+        self.assertFalse(kept.any())
+
+
+class DaisyItem(unittest.TestCase):
+    def test_slots_follow_the_app(self):
+        self.assertEqual(ma.SLOTS, ("head", "face", "neck", "ear", "body"))
+        self.assertEqual({k: v["slot"] for k, v in ma.ITEMS.items()},
+                         {"beanie": "head", "round-glasses": "face", "daisy": "ear"})
+
+    def test_region_keeps_clear_of_the_eyes_and_inside_the_canvas(self):
+        master, blink = ma.load_rgba(ma.MASTER), ma.load_rgba(ma.MASTER_BLINK)
+        eyes = ma.blink_region(master, blink)
+        region = ma.region_mask(DAISY, eyes.shape)
+        self.assertFalse((region & eyes).any())
+        x0, y0, x1, y1 = DAISY["region"]
+        self.assertTrue(0 < x0 < x1 < W - 2 and 0 < y0 < y1 < H)
+        self.assertTrue(region[DAISY_AT[1], DAISY_AT[0]])
+
+    def test_no_tuft_rule_for_the_daisy(self):
+        self.assertNotEqual(DAISY["kind"], "hat")
+
+
+class ExportReport(unittest.TestCase):
+    """Addition (d): the figures the wiring step needs, measured like the existing manifest entries."""
+
+    def test_bounds_reproduce_the_manifest_entries(self):
+        beanie = ma.webp(ACCESSORIES / "beanie@idle.webp")[..., 3]
+        glasses = ma.webp(ACCESSORIES / "round-glasses@idle.webp")[..., 3]
+        # src/features/koala/manifest.ts
+        self.assertEqual(ma.measure_bounds(beanie), {"x": 289, "y": 456, "width": 443, "height": 320})
+        self.assertEqual(ma.measure_bounds(glasses), {"x": 321, "y": 739, "width": 382, "height": 158})
+        daisy = ma.webp(ACCESSORIES / "daisy@idle.webp")[..., 3]
+        self.assertEqual(ma.measure_bounds(daisy), {"x": 733, "y": 610, "width": 86, "height": 84})
+        self.assertIsNone(ma.measure_bounds(np.zeros((H, W))))
+
+    def test_figure_top_and_headroom_match_the_app(self):
+        top = ma.figure_top()
+        self.assertEqual(top, 557)  # koalaPoses.idle.figure.y
+        self.assertEqual(ma.headroom({"y": 456}, top), 101)  # headroomAbove(['beanie'])
+        self.assertEqual(ma.headroom({"y": 739}, top), 0)
+        self.assertEqual(ma.headroom(None, top), 0)
+
+    def test_head_items_stop_above_120_px(self):
+        self.assertEqual(ma.HEADROOM_LIMIT, 120)
+        self.assertIsNone(ma.headroom_failure(BEANIE, 101))
+        self.assertIsNone(ma.headroom_failure(BEANIE, 120))
+        self.assertIn("121 px above Koa's head (limit 120)", ma.headroom_failure(BEANIE, 121))
+        # Only head items stop: the daisy and the glasses are reported, never stopped.
+        self.assertIsNone(ma.headroom_failure(DAISY, 300))
+        self.assertIsNone(ma.headroom_failure(GLASSES, 300))
+
+
+class OverlapReport(unittest.TestCase):
+    """Addition (e): items worn together, in the app's paint order, and the pixels they share."""
+
+    def test_paint_order_is_the_slot_order(self):
+        self.assertEqual(ma.paint_order(["daisy", "round-glasses", "beanie"]), ["beanie", "round-glasses", "daisy"])
+
+    def test_partners_are_exported_items_of_other_slots(self):
+        self.assertEqual(ma.combination_partners("beanie", ACCESSORIES), ["round-glasses", "daisy"])
+        self.assertEqual(ma.combination_partners("round-glasses", ACCESSORIES), ["beanie", "daisy"])
+        self.assertEqual(ma.combination_partners("daisy", ACCESSORIES), ["beanie", "round-glasses"])
+
+    def test_the_beanie_and_the_glasses_share_no_pixels(self):
+        # Recorded in Phase 11 (manifest.ts): "Shares no pixels with the beanie."
+        self.assertEqual(ma.overlap_report("beanie", ACCESSORIES), {"round-glasses": 0, "daisy": 0})
+
+    def test_the_wired_daisy_shares_no_pixels_with_the_beanie_or_the_glasses(self):
+        # Phase 13 Step 1 (approved daisy_v01, wired): the review's 0 px, on the app's own files.
+        self.assertEqual(ma.overlap_report("daisy", ACCESSORIES), {"beanie": 0, "round-glasses": 0})
+
+    def test_a_shared_pixel_is_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pub = Path(tmp)
+            a = np.zeros((H, W, 4), np.uint8)
+            b = np.zeros((H, W, 4), np.uint8)
+            a[600:610, 800:810] = 255
+            b[605:615, 805:815] = 255
+            Image.fromarray(a, "RGBA").save(pub / "daisy@idle.webp", lossless=True)
+            Image.fromarray(b, "RGBA").save(pub / "beanie@idle.webp", lossless=True)
+            # A file in the review folder wins over the app's own (the glasses come from the app's folder).
+            self.assertEqual(ma.overlap_report("daisy", pub), {"beanie": 25, "round-glasses": 0})
+
+    def test_a_candidate_under_review_is_combined_with_the_approved_items(self):
+        # Phase 13 reviews candidates outside public/ (the build precaches that folder): the
+        # approved items are found in the app's folder.
+        with tempfile.TemporaryDirectory() as tmp:
+            pub = Path(tmp)
+            Image.fromarray(np.zeros((H, W, 4), np.uint8), "RGBA").save(pub / "daisy@idle.webp", lossless=True)
+            self.assertEqual(ma.combination_partners("daisy", pub), ["beanie", "round-glasses"])
+            self.assertEqual(ma.exported_frame("beanie", pub), ACCESSORIES / "beanie@idle.webp")
+            self.assertEqual(ma.overlap_report("daisy", pub), {"beanie": 0, "round-glasses": 0})
+
+
+@unittest.skipUnless(SLOW, "set KOA_ART_SLOW=1")
+class DaisyEndToEnd(unittest.TestCase):
+    """A synthetic Master-preserved daisy candidate through extract, export and review (about 40 s)."""
+
+    def test_synthetic_daisy(self):
+        master = ma.load_rgba(ma.MASTER)
+        head, center = daisy_shape()
+        cand = master.copy()
+        cand[head] = [*PETAL, 255]
+        cand[center] = [*DAISY_CENTER, 255]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "daisy_test.png"
+            Image.fromarray(cand.astype(np.uint8), "RGBA").save(path)
+            pub = root / "public"  # like art/review-phase13/public: the approved items stay in the app's folder
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                ma.extract("daisy", path, root / "art", root / "review")
+                overlay = ma.load_rgba(root / "art" / "daisy@idle.master.png")
+                ma.export("daisy", root / "art", pub)
+                ma.review("daisy", pub, root / "review")
+            log = out.getvalue()
+            # The petals and the center are kept; nothing else of the Master joins the overlay.
+            self.assertGreater((overlay[..., 3][head] > 0).mean(), 0.97)
+            self.assertFalse((overlay[..., 3][~ndimage.binary_dilation(head, iterations=3)] > 0).any())
+            self.assertEqual(ma.check_overlay("daisy", overlay, master, ma.load_rgba(ma.MASTER_BLINK)), [])
+            self.assertTrue((pub / "daisy@idle.webp").exists() and (pub / "daisy@idle-512.webp").exists())
+            self.assertIn("[daisy] bounds (manifest): {'x':", log)
+            self.assertIn("[daisy] headroom above Koa's figure: 0 px", log)
+            self.assertIn("[daisy] both files:", log)
+            self.assertIn("[daisy] shares 0 px with beanie", log)
+            self.assertIn("[daisy] shares 0 px with round-glasses", log)
+            self.assertTrue((root / "review" / "daisy_review.png").exists())
 
 
 if __name__ == "__main__":

@@ -70,6 +70,32 @@ describe('Koala accessory layering (Phase 11)', () => {
     ])
   })
 
+  it('draws the daisy above the base and the blink frame, in both sizes, decorative (Phase 13)', () => {
+    const html = render({ wearing: ['daisy'] })
+    expect(imageSources(html)).toEqual([
+      '/characters/koa_idle_neutral.webp',
+      '/characters/koa_idle_blink.webp',
+      '/characters/accessories/daisy@idle.webp',
+    ])
+    const daisy = html.match(/<img\b[^>]*daisy@idle\.webp"[^>]*>/)?.[0]
+    expect(daisy).toContain(
+      'srcSet="/characters/accessories/daisy@idle-512.webp 512w, /characters/accessories/daisy@idle.webp 1024w"',
+    )
+    expect(daisy).toContain('alt=""')
+    // The Shop/Wardrobe picture is never drawn on Koa.
+    expect(html).not.toContain('daisy@thumb')
+  })
+
+  it('draws the daisy last, above the beanie and the round glasses (the ear slot paints last)', () => {
+    expect(imageSources(render({ wearing: ['beanie', 'round-glasses', 'daisy'] }))).toEqual([
+      '/characters/koa_idle_neutral.webp',
+      '/characters/koa_idle_blink.webp',
+      '/characters/accessories/beanie@idle.webp',
+      '/characters/accessories/round-glasses@idle.webp',
+      '/characters/accessories/daisy@idle.webp',
+    ])
+  })
+
   it('draws nothing for items without artwork', () => {
     expect(imageSources(render({ wearing: ['knit-scarf', 'cap'] }))).toEqual([
       '/characters/koa_idle_neutral.webp',

@@ -4,12 +4,14 @@ import {
   DEV_TOOLS_MARKER,
   ICON_LIMITS,
   LIMITS,
+  ONLINE_ONLY_FONTS,
   PRECACHE_FIXED,
   SPLASH_LIMITS,
   checkBudget,
   checkFiles,
   checkNoDevTools,
   checkNotFoundPage,
+  checkOnlineOnlyFonts,
   checkPrecache,
   checkSplash,
   checkWorker,
@@ -160,7 +162,7 @@ describe('checkNoDevTools', () => {
 })
 
 describe('checkPrecache', () => {
-  /** A build like today's: shell, hashed assets, the 4 Koa frames and the 4 accessory frames, plus files that are never precached. */
+  /** A build like today's: shell, hashed assets, the 4 Koa frames, the 6 accessory frames and the daisy's picture, plus files that are never precached. */
   const build = [
     ...PRECACHE_FIXED.map((p) => file(p, 10_000)),
     file('assets/index-abc.js', 460_000),
@@ -168,6 +170,11 @@ describe('checkPrecache', () => {
     file('assets/index-abc.css', 32_000),
     file('assets/fredoka-latin-wght-normal-abc.woff2', 30_000),
     file('assets/nunito-sans-latin-wght-normal-abc.woff2', 31_000),
+    // Online-only font subsets: built, never precached.
+    file('assets/nunito-sans-cyrillic-ext-wght-normal-abc.woff2', 21_000),
+    file('assets/nunito-sans-cyrillic-wght-normal-abc.woff2', 16_000),
+    file('assets/nunito-sans-vietnamese-wght-normal-abc.woff2', 10_000),
+    file('assets/fredoka-hebrew-wght-normal-abc.woff2', 9_000),
     file('icons/icon-192.png', 49_000),
     file('icons/icon-512.png', 350_000),
     file('sw.js', 16_000),
@@ -184,7 +191,7 @@ describe('checkPrecache', () => {
   it('accepts exactly the expected entries and sums their size', () => {
     const { errors, bytes } = checkPrecache(good, build)
     expect(errors).toEqual([])
-    expect(bytes).toBe(11 * 10_000 + 460_000 + 5_000 + 32_000 + 30_000 + 31_000)
+    expect(bytes).toBe(14 * 10_000 + 460_000 + 5_000 + 32_000 + 30_000 + 31_000)
   })
 
   it('fails without a precache list', () => {
@@ -192,13 +199,16 @@ describe('checkPrecache', () => {
     expect(checkPrecache([], build).errors[0]).toContain('no precache list')
   })
 
-  it('lists the shell, the 4 Koa frames and exactly the approved accessory frames (beanie, round glasses)', () => {
-    expect(PRECACHE_FIXED).toHaveLength(11)
+  it('lists the shell, the 4 Koa frames and exactly the approved accessory frames (beanie, round glasses, daisy) and the daisy picture', () => {
+    expect(PRECACHE_FIXED).toHaveLength(14)
     expect(PRECACHE_FIXED.filter((p) => p.startsWith('characters/accessories/'))).toEqual([
       'characters/accessories/beanie@idle.webp',
       'characters/accessories/beanie@idle-512.webp',
       'characters/accessories/round-glasses@idle.webp',
       'characters/accessories/round-glasses@idle-512.webp',
+      'characters/accessories/daisy@idle.webp',
+      'characters/accessories/daisy@idle-512.webp',
+      'characters/accessories/daisy@thumb.webp',
     ])
   })
 
@@ -249,6 +259,34 @@ describe('checkPrecache', () => {
     const { errors } = checkPrecache([...good, ...extra], files)
     expect(errors).toHaveLength(extra.length)
     for (const [i, url] of extra.entries()) expect(errors[i]).toContain(`${url} must not be precached`)
+  })
+
+  it('names exactly the four non-Latin subsets as online-only (Latin and Latin-ext stay precached)', () => {
+    expect(ONLINE_ONLY_FONTS).toEqual(['nunito-sans-cyrillic-ext', 'nunito-sans-cyrillic', 'nunito-sans-vietnamese', 'fredoka-hebrew'])
+  })
+
+  it('accepts a precache without the online-only font subsets that are in the build', () => {
+    // `good` leaves them out while `build` has them: no error, and their bytes don't count.
+    expect(checkPrecache(good, build).errors).toEqual([])
+  })
+
+  it('rejects an online-only font subset in the precache', () => {
+    const fonts = [
+      'assets/nunito-sans-cyrillic-ext-wght-normal-abc.woff2',
+      'assets/nunito-sans-cyrillic-wght-normal-abc.woff2',
+      'assets/nunito-sans-vietnamese-wght-normal-abc.woff2',
+      'assets/fredoka-hebrew-wght-normal-abc.woff2',
+    ]
+    const { errors } = checkPrecache([...good, ...fonts], build)
+    expect(errors).toEqual(
+      fonts.map((f) => `precache: ${f} must not be precached (an online-only font subset: Koa never shows its characters)`),
+    )
+  })
+
+  it('still requires the Latin and Latin-ext subsets in the precache', () => {
+    const latinExt = 'assets/nunito-sans-latin-ext-wght-normal-abc.woff2'
+    const { errors } = checkPrecache(good, [...build, file(latinExt)])
+    expect(errors).toEqual([`precache: ${latinExt} is missing (needed offline)`])
   })
 
   it('rejects anything else that is not expected', () => {
@@ -523,5 +561,38 @@ describe('checkBudget', () => {
 
   it('reports every row that is over budget', () => {
     expect(checkBudget({ entryJs: ['a.js'], entryJsGzip: 200_000, cssGzip: 20_000, precacheBytes: 2_000_000 })).toHaveLength(3)
+  })
+})
+
+describe('checkOnlineOnlyFonts', () => {
+  const fonts = [
+    'assets/nunito-sans-cyrillic-ext-wght-normal-a1.woff2',
+    'assets/nunito-sans-cyrillic-wght-normal-b2.woff2',
+    'assets/nunito-sans-vietnamese-wght-normal-c3.woff2',
+    'assets/fredoka-hebrew-wght-normal-d4.woff2',
+  ]
+  const css = fonts.map((f) => `@font-face{src:url(/${f}) format("woff2-variations")}`).join('')
+
+  it('passes when every online-only subset is built and declared in the CSS', () => {
+    expect(checkOnlineOnlyFonts(fonts.map((path) => ({ path })), [css])).toEqual([])
+  })
+
+  it('fails when a subset is no longer built (it must stay available online)', () => {
+    expect(checkOnlineOnlyFonts(fonts.slice(1).map((path) => ({ path })), [css])).toEqual([
+      'fonts: the nunito-sans-cyrillic-ext subset is missing from assets/ (it must stay available online)',
+    ])
+  })
+
+  it('does not mistake the Cyrillic-ext subset for the Cyrillic one', () => {
+    const withoutCyrillic = [fonts[0], fonts[2], fonts[3]].map((path) => ({ path }))
+    expect(checkOnlineOnlyFonts(withoutCyrillic, [css])).toEqual([
+      'fonts: the nunito-sans-cyrillic subset is missing from assets/ (it must stay available online)',
+    ])
+  })
+
+  it('fails when a built subset is not declared in the CSS', () => {
+    expect(checkOnlineOnlyFonts(fonts.map((path) => ({ path })), [css.replace('fredoka-hebrew', 'gone')])).toEqual([
+      'fonts: assets/fredoka-hebrew-wght-normal-d4.woff2 is not declared in the CSS',
+    ])
   })
 })

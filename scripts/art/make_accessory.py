@@ -10,6 +10,11 @@ overlay pixel is a candidate pixel. It only cuts the item out, aligns it to the 
                                         public/characters/accessories/<item>@idle.webp (+ -512)
   review   <item>                   ->  art/review-phase11/<item>_review.png (for approval)
 
+Phase 13 reviews candidates with `--review-dir art/review-phase13 --public-dir art/review-phase13/public`
+(untracked, like art/review-phase11): the build precaches every file in public/characters/accessories/,
+so a candidate's WebPs go there only when the item is approved and wired. The review's combination
+row finds approved items in the app's folder.
+
 Every step re-runs the checks; any failure exits non-zero and writes nothing to public/.
 
 Checks (all must pass):
@@ -18,7 +23,15 @@ Checks (all must pass):
   - region: the overlay stays inside the item's allowed region (a hat stays above the eyes);
   - tuft: hats cover the crown tuft (character bible: "Hats must sit over the crown tuft");
   - not cropped: nothing touches the canvas edges;
-  - alignment: the candidate's body (which the edit must not change) matches the Master.
+  - alignment: the candidate's body (which the edit must not change) matches the Master;
+  - headroom (export, head items only, Phase 13): the item reaches at most HEADROOM_LIMIT canvas px
+    above the top of Koa's figure (the speech bubble rises by that much; above it a hat leaves
+    the Shop preview card on wide layouts).
+
+Reports (Phase 13): `export` prints the item's manifest `bounds` (alpha > 32 plus 8 px, measured
+from the 1024 export like the beanie's and the glasses'), its headroom and both file sizes;
+`review` adds a combination row (the item worn with every exported item of another slot, in the
+app's paint order) and prints how many pixels it shares with each of them.
 
 Usage:  python -I scripts/art/make_accessory.py extract beanie art/accessories/candidates/beanie_v01.png
         python -I scripts/art/make_accessory.py export beanie
@@ -40,6 +53,8 @@ MASTER = MASTER_DIR / "koa_idle_neutral.master.png"
 MASTER_BLINK = MASTER_DIR / "koa_idle_blink.master.png"
 NORMALIZED = MASTER_DIR / "koa_idle_neutral.normalized.png"
 NORMALIZED_BLINK = MASTER_DIR / "koa_idle_blink.normalized.png"
+# The app's accessory frames (approved and wired items).
+APP_ACCESSORIES = ROOT / "public" / "characters" / "accessories"
 
 CREAM = (249, 238, 225)  # --cream-100
 DARK = (52, 44, 40)      # a dark review background (not an app color)
@@ -48,6 +63,7 @@ DARK = (52, 44, 40)      # a dark review background (not an app color)
 ITEMS = {
     "beanie": {
         "kind": "hat",
+        "slot": "head",
         # Allowed region: between the outer ear rims, from the canvas top down to just above the
         # brows. The blink edit starts at y = 795, so a hat can never reach the eyes.
         "region": (150, 0, 874, 790),
@@ -59,6 +75,7 @@ ITEMS = {
     # Phase 11 Step 2 (docs/phase-11/step-2-round-glasses.md §4, approved 2026-11-13).
     "round-glasses": {
         "kind": "glasses",
+        "slot": "face",
         # Allowed region: across the face between the cheeks, from below the brows to above the
         # mouth. Rims around the eyes fit inside; arms reaching for the ears or frames climbing
         # into the brows fail the region check instead of being cut.
@@ -75,7 +92,34 @@ ITEMS = {
         # exact_changes). Every check is the same as for the beanie.
         "hollow": True,
     },
+    # Phase 13 Step 1 (docs/phase-13/step-1-daisy.md): a daisy on the upper outer rim of Koa's left
+    # ear (the viewer's right), on the grey fur, away from the hat brims and the headphone band.
+    "daisy": {
+        "kind": "ear",
+        "slot": "ear",
+        # Allowed region: the upper outer part of Koa's left ear and a little above it (petals may
+        # rise past the ear's top), never below the brows (the blink edit starts at y = 795) and
+        # clear of the right eye (x 615-680 at y 800+), to just inside the canvas edge.
+        "region": (620, 480, 1010, 790),
+        # The yellow center: hue 35-65 degrees, clearly saturated.
+        "hue": (35, 65),
+        "min_sat": 0.35,
+        # The white petals (#f7f1e3: saturation 0.08), which no hue rule can pick: light colors with
+        # little saturation. The pink inner ear (#e9c1c1, saturation 0.17) and the grey fur (value
+        # 0.74) stay outside it.
+        "light": {"min_value": 0.80, "max_sat": 0.15},
+        "swatch": (0xF7, 0xF1, 0xE3),
+        # Review close-up on the house grid (y0, y1, x0, x1): the left ear and the side of the head.
+        "closeup": (420, 880, 500, 1010),
+    },
 }
+# The app's paint order: Koa wears one item per slot, drawn in this order (`wornItemIds`, Phase 12).
+SLOTS = ("head", "face", "neck", "ear", "body")
+# Phase 13 (approved 2026-11-18): the most a head item may reach above Koa's figure, canvas px.
+HEADROOM_LIMIT = 120
+# How the manifest's `bounds` are measured: alpha above this in the 1024 export, plus a margin.
+BOUNDS_ALPHA = 32
+BOUNDS_PAD = 8
 # The review close-up for items without their own: the head (house grid y0, y1, x0, x1).
 HEAD_CLOSEUP = (380, 900, 170, 854)
 TUFT_BOX = (420, 530, 620, 640)  # the crown tuft and the top of the crown, Master pixels
@@ -107,6 +151,19 @@ def hue_sat(rgb):
         mx == r, ((g - b) / safe) % 6, np.where(mx == g, (b - r) / safe + 2, (r - g) / safe + 4)
     ) * 60
     return np.where(delta > 0, hue, 0), sat
+
+
+def item_color_mask(cfg, rgb):
+    """Pixels in the item's colors: its hue range (with a minimum saturation) or, for items with a
+    `light` rule (Phase 13: the daisy's white petals), light colors with little saturation."""
+    hue, sat = hue_sat(rgb)
+    lo, hi = cfg["hue"]
+    mask = (hue >= lo) & (hue <= hi) & (sat >= cfg["min_sat"])
+    light = cfg.get("light")
+    if light:
+        value = rgb[..., :3].max(axis=-1) / 255.0
+        mask |= (value >= light["min_value"]) & (sat <= light["max_sat"])
+    return mask
 
 
 def candidate_alpha(cand):
@@ -316,11 +373,8 @@ def extract(item, candidate_path, art_dir, review_dir):
     a_c = aligned[..., 3] / 255.0
     a_m = master[..., 3] / 255.0
 
-    lo, hi = cfg["hue"]
-
     def is_item_color(rgb):
-        hue, sat = hue_sat(rgb)
-        return (hue >= lo) & (hue <= hi) & (sat >= cfg["min_sat"])
+        return item_color_mask(cfg, rgb)
 
     item_color = is_item_color(aligned[..., :3])
     # Changed = clearly different from the Master, or newly in the item's colors (sage can be
@@ -448,6 +502,38 @@ def grid_box(norm):
     return tf
 
 
+def measure_bounds(alpha):
+    """The manifest `bounds` of an overlay: pixels with alpha > BOUNDS_ALPHA, plus BOUNDS_PAD on
+    every side (canvas px, inclusive). The same measurement as the beanie's and the glasses'."""
+    ys, xs = np.nonzero(alpha > BOUNDS_ALPHA)
+    if len(xs) == 0:
+        return None
+    return {
+        "x": int(xs.min()) - BOUNDS_PAD,
+        "y": int(ys.min()) - BOUNDS_PAD,
+        "width": int(xs.max() - xs.min()) + 1 + 2 * BOUNDS_PAD,
+        "height": int(ys.max() - ys.min()) + 1 + 2 * BOUNDS_PAD,
+    }
+
+
+def figure_top():
+    """The top of Koa's idle figure on the house grid (manifest `koalaPoses.idle.figure.y`)."""
+    alpha = load_rgba(NORMALIZED)[..., 3]
+    return int(np.nonzero(alpha.max(axis=1) > 0)[0].min())
+
+
+def headroom(bounds, top):
+    """How far the item reaches above Koa's figure (the app's `headroomAbove`), canvas px."""
+    return max(0, top - bounds["y"]) if bounds else 0
+
+
+def headroom_failure(cfg, room):
+    """Head items may reach at most HEADROOM_LIMIT px above the figure (Phase 13 hard stop)."""
+    if cfg.get("slot") == "head" and room > HEADROOM_LIMIT:
+        return f"headroom: the {cfg['kind']} reaches {room} px above Koa's head (limit {HEADROOM_LIMIT}); stop and report"
+    return None
+
+
 def export(item, art_dir, public_dir):
     norm = load_normalizer()
     src = art_dir / f"{item}@idle.master.png"
@@ -455,7 +541,13 @@ def export(item, art_dir, public_dir):
         sys.exit(f"missing {src}: run extract first")
     grid = to_house_grid(norm, Image.open(src).convert("RGBA"))
     neutral, blink = load_rgba(NORMALIZED), load_rgba(NORMALIZED_BLINK)
-    failures = check_overlay(item, np.array(grid).astype(np.float64), neutral, blink, transform=grid_box(norm))
+    grid_arr = np.array(grid).astype(np.float64)
+    failures = check_overlay(item, grid_arr, neutral, blink, transform=grid_box(norm))
+    bounds = measure_bounds(grid_arr[..., 3])
+    room = headroom(bounds, figure_top())
+    stop = headroom_failure(ITEMS[item], room)
+    if stop:
+        failures.append(stop)
     if failures:
         for f in failures:
             print(f"  FAIL {f}")
@@ -464,12 +556,22 @@ def export(item, art_dir, public_dir):
     grid.save(normalized)
     print(f"[{item}] {normalized}")
     public_dir.mkdir(parents=True, exist_ok=True)
+    total = 0
     for w in norm.EXPORT_WIDTHS:
         img = grid if w == norm.CANVAS[0] else grid.resize((w, round(norm.CANVAS[1] * w / norm.CANVAS[0])), Image.LANCZOS)
         suffix = "" if w == norm.CANVAS[0] else f"-{w}"
         path = public_dir / f"{item}@idle{suffix}.webp"
         img.save(path, "WEBP", **norm.WEBP)
-        print(f"  {path}  {img.size}  {path.stat().st_size / 1000:.1f} kB")
+        total += path.stat().st_size
+        print(f"  {path}  {img.size}  {path.stat().st_size} bytes ({path.stat().st_size / 1000:.1f} kB)")
+    # The figures the wiring step needs: measured from the written 1024 export, like the manifest's.
+    written = np.array(Image.open(public_dir / f"{item}@idle.webp").convert("RGBA")).astype(np.float64)
+    bounds = measure_bounds(written[..., 3])
+    room = headroom(bounds, figure_top())
+    print(f"[{item}] bounds (manifest): {bounds}")
+    print(f"[{item}] headroom above Koa's figure: {room} px"
+          + (f" (head items: limit {HEADROOM_LIMIT})" if ITEMS[item].get("slot") == "head" else ""))
+    print(f"[{item}] both files: {total} bytes, added to the precache when wired")
 
 
 # ------------------------------------------------------------------------------------------- review
@@ -481,10 +583,42 @@ def label(img, text):
     return img
 
 
+def webp(path):
+    return np.array(Image.open(path).convert("RGBA")).astype(np.float64)
+
+
+def exported_frame(item, public_dir):
+    """An item's 1024 export: in `public_dir` (a candidate under review), else in the app's own
+    accessory folder (the approved, wired items). None when it has no export yet."""
+    for folder in (public_dir, APP_ACCESSORIES):
+        path = folder / f"{item}@idle.webp"
+        if path.exists():
+            return path
+    return None
+
+
+def combination_partners(item, public_dir):
+    """Exported items Koa can wear together with `item` (another slot), in the app's paint order."""
+    slot = ITEMS[item]["slot"]
+    found = [other for other, cfg in ITEMS.items()
+             if other != item and cfg["slot"] != slot and exported_frame(other, public_dir)]
+    return sorted(found, key=lambda other: SLOTS.index(ITEMS[other]["slot"]))
+
+
+def overlap_report(item, public_dir):
+    """Pixels the item shares with each partner in the 1024 exports (both alphas above zero)."""
+    mine = webp(public_dir / f"{item}@idle.webp")[..., 3] > 0
+    return {other: int((mine & (webp(exported_frame(other, public_dir))[..., 3] > 0)).sum())
+            for other in combination_partners(item, public_dir)}
+
+
+def paint_order(items):
+    """The app's stacking order for worn items (`wornItemIds`): by slot."""
+    return sorted(items, key=lambda i: SLOTS.index(ITEMS[i]["slot"]))
+
+
 def review(item, public_dir, review_dir):
     """Review sheet built from the exported WebP files (exactly what the app stacks)."""
-    def webp(path):
-        return np.array(Image.open(path).convert("RGBA")).astype(np.float64)
 
     chars = ROOT / "public" / "characters"
     rows = []
@@ -531,6 +665,31 @@ def review(item, public_dir, review_dir):
         row.paste(im, (x, 0))
         x += im.width + 12
     rows.append(row)
+    # Phase 13: the item worn with every exported item of another slot, then with all of them, in
+    # the app's paint order (1024 exports on cream, the head and shoulders), with the shared pixels.
+    overlaps = overlap_report(item, public_dir)
+    partners = list(overlaps)
+    if partners:
+        combos = [[item, other] for other in partners] + ([[item, *partners]] if len(partners) > 1 else [])
+        crop = (slice(380, 1080), slice(80, 944))
+        cells = []
+        for combo in combos:
+            stacked = over(neutral, flat(CREAM, h, w))
+            for worn in paint_order(combo):
+                stacked = over(webp(exported_frame(worn, public_dir)), stacked)
+            shared = ", ".join(f"{o} {overlaps[o]} px" for o in combo if o != item)
+            cells.append(label(to_image(stacked[crop]).convert("RGB"), f"{' + '.join(paint_order(combo))} (shared: {shared})"))
+        row = Image.new("RGB", (sum(i.width for i in cells) + 12 * (len(cells) - 1), cells[0].height), (255, 255, 255))
+        x = 0
+        for im in cells:
+            row.paste(im, (x, 0))
+            x += im.width + 12
+        rows.append(row)
+    for other, px in overlaps.items():
+        print(f"[{item}] shares {px} px with {other} (worn together; {item} drawn "
+              f"{'above' if SLOTS.index(ITEMS[item]['slot']) > SLOTS.index(ITEMS[other]['slot']) else 'below'})")
+    if not overlaps:
+        print(f"[{item}] no exported items of other slots to combine with")
     width = max(r.width for r in rows)
     sheet = Image.new("RGB", (width, sum(r.height for r in rows) + 24 * len(rows)), (255, 255, 255))
     y = 0

@@ -83,6 +83,12 @@ export type AccessoryArt =
        * picture (no extra asset), and Koa's speech bubble clears anything above the figure box.
        */
       bounds?: FigureBox
+      /**
+       * A dedicated Shop/Wardrobe picture of exactly `bounds`, at a higher resolution than the frame
+       * (an image with the box's aspect ratio). Only for items whose box is too small to crop sharply
+       * (the daisy, Phase 13). Never drawn on Koa: the frames above are.
+       */
+      thumb?: string
     }
   | {
       kind: 'outfit'
@@ -117,13 +123,30 @@ export const accessoryArt: Readonly<Record<string, AccessoryArt>> = {
     // Measured from round-glasses@idle.webp (opaque x 329–694, y 747–888), plus 8 px.
     bounds: { x: 321, y: 739, width: 382, height: 158 },
   },
+  // Phase 13 Step 1 (daisy_v01, approved 2026-11-29): on Koa's left ear (the viewer's right), drawn
+  // above the base and blink frames and, as the ear slot, above every other item. Shares no pixels
+  // with the beanie or the round glasses; adds no headroom.
+  daisy: {
+    kind: 'overlay',
+    layer: 'front',
+    frames: { idle: accessoryFrame('daisy', 'idle') },
+    // Measured from daisy@idle.webp (opaque x 741–810, y 618–685), plus 8 px.
+    bounds: { x: 733, y: 610, width: 86, height: 84 },
+    // Its box is too small to crop sharply (the flower is 70 px wide in the frame), so the Shop and
+    // the Wardrobe show this picture of the same box, made from the source artwork at 3x
+    // (scripts/art/make_daisy_thumb.py; docs/phase-13/step-1-daisy.md §8).
+    thumb: '/characters/accessories/daisy@thumb.webp',
+  },
 }
 
-/** Where the Shop card crops an item's idle frame, or null when it has no art (or no crop). */
-export const accessoryPreview = (itemId: string): { frame: KoalaFrame; box: FigureBox } | null => {
+/**
+ * Where the Shop card crops an item's idle frame, or null when it has no art (or no crop). An item
+ * with a dedicated picture (`thumb`) also returns it: the picture of the same box is shown instead.
+ */
+export const accessoryPreview = (itemId: string): { frame: KoalaFrame; box: FigureBox; thumb?: string } | null => {
   const art = accessoryArt[itemId]
   if (art?.kind !== 'overlay' || !art.bounds || !art.frames.idle) return null
-  return { frame: art.frames.idle, box: art.bounds }
+  return { frame: art.frames.idle, box: art.bounds, ...(art.thumb ? { thumb: art.thumb } : {}) }
 }
 
 /**

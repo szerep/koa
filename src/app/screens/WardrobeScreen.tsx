@@ -135,7 +135,12 @@ function ClosetTile({ item, worn, onToggle }: ClosetTileProps) {
       )}
       <span className="closet-tile__art">
         {preview ? (
-          <AccessoryThumb frame={preview.frame} box={preview.box} sizes="(min-width: 960px) 120px, (min-width: 600px) 100px, 22vw" />
+          <AccessoryThumb
+            frame={preview.frame}
+            box={preview.box}
+            thumb={preview.thumb}
+            sizes="(min-width: 960px) 120px, (min-width: 600px) 100px, 22vw"
+          />
         ) : (
           <span className="closet-tile__swatch" style={{ background: item.swatch }} aria-hidden="true" />
         )}

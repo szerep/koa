@@ -12,7 +12,7 @@
 // It also requires the top-level 404.html that keeps Cloudflare Pages from serving index.html for
 // unknown paths (Step 10), and fails if the local Dev Tools (src/dev/, Phase 12) got into the build.
 //
-// The rules live in `checkFiles`, `checkNotFoundPage`, `checkNoDevTools`, `checkPrecache`, `checkSplash` and `checkBudget`, pure functions tested in
+// The rules live in `checkFiles`, `checkNotFoundPage`, `checkNoDevTools`, `checkPrecache`, `checkOnlineOnlyFonts`, `checkSplash` and `checkBudget`, pure functions tested in
 // check-build.test.ts.
 // Sizes use decimal units (1 kB = 1000 bytes), like Vite's build output.
 
@@ -95,10 +95,25 @@ export const PRECACHE_FIXED = [
   'characters/accessories/beanie@idle-512.webp',
   'characters/accessories/round-glasses@idle.webp',
   'characters/accessories/round-glasses@idle-512.webp',
+  // Phase 13 Step 1.
+  'characters/accessories/daisy@idle.webp',
+  'characters/accessories/daisy@idle-512.webp',
+  // The daisy's Shop/Wardrobe picture (its box is too small to crop sharply; manifest `thumb`).
+  'characters/accessories/daisy@thumb.webp',
 ]
 
-/** Files in assets/ that must all be precached (JS, CSS, fonts). */
+/** Files in assets/ that must all be precached (JS, CSS, fonts), except the online-only font subsets below. */
 const PRECACHE_ASSET = /^assets\/[^/]+\.(js|css|woff2)$/
+
+/**
+ * Font subsets that are built and declared in the CSS but never precached (Phase 13 Step 1 budget
+ * recovery, docs/phase-13/step-1-daisy.md §10): no text Koa shows uses their characters, so browsers
+ * never download them; online they're still served if a page ever needs one. The Latin and
+ * Latin-ext subsets stay precached. Must match `injectManifest.globIgnores` in vite.config.ts.
+ */
+export const ONLINE_ONLY_FONTS = ['nunito-sans-cyrillic-ext', 'nunito-sans-cyrillic', 'nunito-sans-vietnamese', 'fredoka-hebrew']
+const onlineOnlyFont = (path) =>
+  ONLINE_ONLY_FONTS.find((name) => path.startsWith(`assets/${name}-wght-normal-`) && path.endsWith('.woff2'))
 
 /** Never precached, whatever the glob patterns say. */
 const NEVER_PRECACHED = [
@@ -108,6 +123,7 @@ const NEVER_PRECACHED = [
   [/\.map$/, 'source maps are not part of the app'],
   [/^sw\.js$/, 'the worker itself is never precached'],
   [/^_headers$/, 'hosting configuration'],
+  [{ test: (url) => Boolean(onlineOnlyFont(url)) }, 'an online-only font subset: Koa never shows its characters'],
 ]
 
 const IMAGE_EXT = /\.(png|webp|jpe?g|avif|gif|svg)$/i
@@ -204,7 +220,10 @@ export function checkPrecache(urls, files) {
   }
   const errors = []
   const sizes = new Map(files.map((f) => [f.path, f.bytes]))
-  const expected = new Set([...PRECACHE_FIXED, ...files.map((f) => f.path).filter((p) => PRECACHE_ASSET.test(p))])
+  const expected = new Set([
+    ...PRECACHE_FIXED,
+    ...files.map((f) => f.path).filter((p) => PRECACHE_ASSET.test(p) && !onlineOnlyFont(p)),
+  ])
   const seen = new Set()
   let bytes = 0
 
@@ -229,6 +248,25 @@ export function checkPrecache(urls, files) {
     }
   }
   return { errors, bytes }
+}
+
+/**
+ * The online-only font subsets must still ship: each one built in assets/ and referenced by the CSS
+ * (its @font-face), so a browser can still fetch it online. They are only kept out of the precache.
+ * @param {{ path: string }[]} files every file in dist/
+ * @param {string[]} cssSources the contents of every built CSS file
+ * @returns {string[]} errors
+ */
+export function checkOnlineOnlyFonts(files, cssSources) {
+  const errors = []
+  for (const name of ONLINE_ONLY_FONTS) {
+    const built = files.find((f) => onlineOnlyFont(f.path) === name)
+    if (!built) errors.push(`fonts: the ${name} subset is missing from assets/ (it must stay available online)`)
+    else if (!cssSources.some((css) => css.includes(built.path.slice('assets/'.length)))) {
+      errors.push(`fonts: ${built.path} is not declared in the CSS`)
+    }
+  }
+  return errors
 }
 
 /**
@@ -482,6 +520,12 @@ function main(argv) {
   const precache = checkWorker({ swSource: sw ? readFileSync(sw.full, 'utf8') : null, killSwitch, files })
   const { urls } = precache
   errors.push(...precache.errors)
+  errors.push(
+    ...checkOnlineOnlyFonts(
+      files,
+      files.filter((f) => f.path.endsWith('.css')).map((f) => readFileSync(f.full, 'utf8')),
+    ),
+  )
 
   const indexFile = files.find((f) => f.path === 'index.html')
   const splashFiles = files

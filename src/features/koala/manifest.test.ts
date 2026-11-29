@@ -43,9 +43,25 @@ describe('accessory artwork (Phase 11)', () => {
     })
   })
 
+  it('registers the daisy as a front overlay with the exported idle frames (Phase 13)', () => {
+    expect(hasAccessoryArt('daisy')).toBe(true)
+    expect(accessoryArt.daisy).toEqual({
+      kind: 'overlay',
+      layer: 'front',
+      frames: { idle: accessoryFrame('daisy', 'idle') },
+      bounds: { x: 733, y: 610, width: 86, height: 84 },
+      thumb: '/characters/accessories/daisy@thumb.webp',
+    })
+    expect(accessoryFrame('daisy', 'idle')).toEqual({
+      src: '/characters/accessories/daisy@idle.webp',
+      srcSmall: '/characters/accessories/daisy@idle-512.webp',
+    })
+  })
+
   it('has no artwork for any other item yet (missing art is never substituted)', () => {
-    expect(Object.keys(accessoryArt)).toEqual(['beanie', 'round-glasses'])
-    for (const item of catalog.filter((i) => i.id !== 'beanie' && i.id !== 'round-glasses')) {
+    const withArt = ['beanie', 'round-glasses', 'daisy']
+    expect(Object.keys(accessoryArt)).toEqual(withArt)
+    for (const item of catalog.filter((i) => !withArt.includes(i.id))) {
       expect(hasAccessoryArt(item.id)).toBe(false)
     }
     expect(hasAccessoryArt('unknown-item')).toBe(false)
@@ -57,6 +73,7 @@ describe('accessory artwork (Phase 11)', () => {
     const glasses = catalog.find((i) => i.id === 'round-glasses')
     expect(glasses?.slot).toBe('face')
     expect(glasses?.category).toBe('glasses')
+    expect(catalog.find((i) => i.id === 'daisy')?.slot).toBe('ear')
     for (const id of Object.keys(accessoryArt)) {
       expect(catalog.some((i) => i.id === id)).toBe(true)
     }
@@ -85,6 +102,19 @@ describe('accessory bounds (Shop picture and bubble headroom)', () => {
     expect(Math.abs(g.x + g.width / 2 - 512)).toBeLessThanOrEqual(4)
   })
 
+  it('keeps the daisy bounds on Koa’s left ear (the viewer’s right), inside the figure, below its top', () => {
+    const art = accessoryArt.daisy
+    const d = art.kind === 'overlay' ? art.bounds : undefined
+    expect(d).toBeDefined()
+    if (!d) return
+    const fig = koalaPoses.idle.figure
+    expect(d.x).toBeGreaterThan(512)
+    expect(d.y).toBeGreaterThanOrEqual(fig.y)
+    expect(d.x + d.width).toBeLessThan(fig.x + fig.width)
+    // Clear of the eyes: the daisy ends above the round glasses' top (canvas row 739).
+    expect(d.y + d.height).toBeLessThan(739)
+  })
+
   it('crops the Shop picture from the same idle frame Koa wears', () => {
     expect(accessoryPreview('beanie')).toEqual({
       frame: accessoryFrame('beanie', 'idle'),
@@ -94,6 +124,14 @@ describe('accessory bounds (Shop picture and bubble headroom)', () => {
       frame: accessoryFrame('round-glasses', 'idle'),
       box: { x: 321, y: 739, width: 382, height: 158 },
     })
+    // The daisy's tiny box gets its dedicated picture of the same box; its frame stays the one Koa wears.
+    expect(accessoryPreview('daisy')).toEqual({
+      frame: accessoryFrame('daisy', 'idle'),
+      box: { x: 733, y: 610, width: 86, height: 84 },
+      thumb: '/characters/accessories/daisy@thumb.webp',
+    })
+    // Only the daisy has one: the beanie and the glasses are cropped from their frames as before.
+    expect(Object.entries(accessoryArt).filter(([, art]) => art.kind === 'overlay' && art.thumb).map(([id]) => id)).toEqual(['daisy'])
     expect(accessoryPreview('cap')).toBeNull()
     expect(accessoryPreview('unknown-item')).toBeNull()
   })
@@ -110,6 +148,12 @@ describe('accessory bounds (Shop picture and bubble headroom)', () => {
 
   it('lets the glasses add no headroom next to the beanie', () => {
     expect(headroomAbove(['beanie', 'round-glasses'])).toBe(101)
+  })
+
+  it('lets the daisy add no headroom, alone or with the beanie and the glasses', () => {
+    expect(headroomAbove(['daisy'])).toBe(0)
+    expect(bubbleLiftPercent(['daisy'])).toBe(0)
+    expect(headroomAbove(['beanie', 'round-glasses', 'daisy'])).toBe(101)
   })
 
   it('lifts the speech bubble by that headroom, as a share of the figure height', () => {

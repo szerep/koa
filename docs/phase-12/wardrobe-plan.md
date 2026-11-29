@@ -1,6 +1,6 @@
 # Phase 12: Wardrobe
 
-**Status (2026-11-18): ✅ complete; the completion review passed and was approved by the owner (§7).** The plan, Step 0 and Steps 1–2 were approved on 2026-11-18 (Steps 1–2 with one required fix: the Home button moved to the stage's bottom-right), then Step 3 (E2E, budget, offline, documentation, completion review) and the owner-requested development-only Dev Tools. Not deployed: production stays `c4daa76` until the next approved push.
+**Status (2026-11-18): ✅ complete; the completion review passed and was approved by the owner (§7).** The plan, Step 0 and Steps 1–2 were approved on 2026-11-18 (Steps 1–2 with one required fix: the Home button moved to the stage's bottom-right), then Step 3 (E2E, budget, offline, documentation, completion review) and the owner-requested development-only Dev Tools. Committed as `cf701ea`, `c0b1d90` and `13cb52f` and deployed: production is `13cb52f` (confirmed live 2026-11-18).
 
 *Earlier status (2026-11-18), kept as history:* every step implemented and validated, awaiting the owner's review.
 
@@ -430,4 +430,4 @@ The owner approved Steps 1 and 2 with one required change (the Home button), the
   3. **The routing contract** in §3 named the planned API. It now describes `wardrobeNav.open` / `close` / `visit` and the route titles in `App.tsx`, and tells it apart from the E2E helper `openWardrobe`.
   4. **Status:** the Phase 12 references now say complete.
 - **WebKit timing flake:** kept as a known E2E infrastructure and timing limitation ("Flaky failures" above). `shop.e2e.ts` and `data.e2e.ts` are unchanged (owner's decision).
-- Not deployed: production stays `c4daa76` until the next approved push.
+- Committed as `cf701ea` (feature), `c0b1d90` (Dev Tools) and `13cb52f` (docs), pushed with the owner's approval and live: production is `13cb52f` (2026-11-18).

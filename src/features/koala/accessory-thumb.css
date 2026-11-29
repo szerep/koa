@@ -22,3 +22,10 @@
   max-width: none;
   height: auto;
 }
+
+/* An item's dedicated picture (manifest `thumb`): it already shows exactly the crop. */
+.accessory-thumb__picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

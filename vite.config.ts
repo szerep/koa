@@ -76,7 +76,18 @@ export default defineConfig({
         // The app shell, JS, CSS, fonts, favicon and the Koa frames. The manifest is added by
         // the plugin. scripts/check-build.mjs verifies the resulting list on every build.
         globPatterns: ['index.html', 'favicon.svg', 'assets/*.{js,css,woff2}', 'characters/*.webp', 'characters/accessories/*.webp'],
-        globIgnores: ['**/reference/**', 'icons/**', 'splash/**', '**/*.map'],
+        globIgnores: [
+          '**/reference/**',
+          'icons/**',
+          'splash/**',
+          '**/*.map',
+          // Font subsets Koa's text never uses: built and declared, served online, not precached
+          // (ONLINE_ONLY_FONTS in scripts/check-build.mjs; docs/phase-13/step-1-daisy.md §10).
+          'assets/nunito-sans-cyrillic-ext-wght-normal-*.woff2',
+          'assets/nunito-sans-cyrillic-wght-normal-*.woff2',
+          'assets/nunito-sans-vietnamese-wght-normal-*.woff2',
+          'assets/fredoka-hebrew-wght-normal-*.woff2',
+        ],
       },
       // Never a service worker in `pnpm dev`: it would cache dev files.
       devOptions: { enabled: false },

@@ -12,6 +12,8 @@ import {
   runSession,
   startSession,
   typeSetting,
+  START,
+  TODAY,
   wardrobeHeading,
 } from './support/koa.ts'
 
@@ -62,6 +64,28 @@ async function buy(page: Page, category: string, name: string, price: number) {
   await expect(card.getByRole('button', { name: `Buy for ${price}?` })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(status(page, `${name} is yours. Koa is wearing it now.`)).toBeVisible()
+}
+
+/**
+ * Test-only setup (docs/phase-13/plan.md, decision 7): writes a save in which 400 coins were earned
+ * in one focus session today and spent on the Honey hoodie, which Koa wears, then reloads. The
+ * hoodie has no artwork, so it stands in for "an item without artwork" now that the daisy has art.
+ */
+async function seedOwnedHoodie(page: Page) {
+  const at = START.getTime()
+  const save = {
+    version: 1,
+    wallet: {
+      ledger: {
+        'focus:e2e-seed': { kind: 'focus', amount: 400, at, day: TODAY, sessionId: 'e2e-seed', minutes: 400 },
+      },
+      spending: { 'item:hoodie-honey': { kind: 'purchase', itemId: 'hoodie-honey', amount: 400, at } },
+    },
+    wardrobe: { head: null, face: null, neck: null, ear: null, body: 'hoodie-honey' },
+  }
+  await page.evaluate((value) => window.localStorage.setItem('koa:v1', value), JSON.stringify(save))
+  await reload(page)
+  await expectCoins(page, 0)
 }
 
 test.describe('wardrobe', () => {
@@ -161,37 +185,38 @@ test.describe('wardrobe', () => {
 
   test('an item without artwork is listed honestly, can be worn and taken off, and that is saved', async ({ page }) => {
     await openKoa(page)
-    await earn170(page)
-    await buy(page, 'Extras', 'Daisy', 80)
+    // Approved exception (docs/phase-13/plan.md, decision 7): the save is set up directly with the
+    // Honey hoodie (400 coins) owned and worn, instead of earning it in three real focus sessions.
+    await seedOwnedHoodie(page)
 
-    await openWardrobe(page, 'Shop')
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Ear'])
-    const daisy = closetTile(page, 'Ear', 'Daisy')
-    await expect(daisy).toHaveAttribute('aria-pressed', 'true')
-    await expect(daisy).toContainText('Artwork coming soon')
-    await expect(daisy).toHaveAccessibleDescription('Artwork coming soon')
-    await expect(daisy.locator('img')).toHaveCount(0)
+    await openWardrobe(page, 'Home')
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Body'])
+    const hoodie = closetTile(page, 'Body', 'Honey hoodie')
+    await expect(hoodie).toHaveAttribute('aria-pressed', 'true')
+    await expect(hoodie).toContainText('Artwork coming soon')
+    await expect(hoodie).toHaveAccessibleDescription('Artwork coming soon')
+    await expect(hoodie.locator('img')).toHaveCount(0)
     await expect(page.getByText("Artwork for some items is still being made. Koa can wear them, but can't show them off yet.")).toBeVisible()
     // Nothing is drawn on Koa for it: there is no art yet.
-    await expect(wornArt(page, 'daisy')).toHaveCount(0)
+    await expect(wornArt(page, 'hoodie-honey')).toHaveCount(0)
 
-    await daisy.click()
-    await expect(status(page, 'Took off the daisy.')).toBeAttached()
-    await expect(daisy).toHaveAttribute('aria-pressed', 'false')
-    // The note stays while the daisy is owned, so the tiles never jump.
+    await hoodie.click()
+    await expect(status(page, 'Took off the honey hoodie.')).toBeAttached()
+    await expect(hoodie).toHaveAttribute('aria-pressed', 'false')
+    // The note stays while the hoodie is owned, so the tiles never jump.
     await expect(page.getByText('Artwork for some items is still being made.', { exact: false })).toBeVisible()
 
     await reload(page)
-    await expect(daisy).toHaveAttribute('aria-pressed', 'false')
-    await daisy.click()
-    await expect(status(page, 'Koa is wearing the daisy.')).toBeAttached()
+    await expect(hoodie).toHaveAttribute('aria-pressed', 'false')
+    await hoodie.click()
+    await expect(status(page, 'Koa is wearing the honey hoodie.')).toBeAttached()
     await reload(page)
-    await expect(daisy).toHaveAttribute('aria-pressed', 'true')
-    await expectCoins(page, 90)
+    await expect(hoodie).toHaveAttribute('aria-pressed', 'true')
+    await expectCoins(page, 0)
 
     // The Shop agrees.
     await goTo(page, 'Shop')
-    await expect(page.getByRole('list', { name: 'Koa is wearing' }).getByRole('button', { name: 'Take off the daisy' })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Koa is wearing' }).getByRole('button', { name: 'Take off the honey hoodie' })).toBeVisible()
   })
 
   test('a direct load, Done, the back gesture, nav tabs and titles', async ({ page }) => {

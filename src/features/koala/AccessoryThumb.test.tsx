@@ -42,3 +42,42 @@ describe('AccessoryThumb for the round glasses', () => {
     expect(html).toContain(`--thumb-img-top:${(-739 / 158) * 100}%`)
   })
 })
+
+describe('AccessoryThumb for the daisy (dedicated picture, Phase 13)', () => {
+  const preview = accessoryPreview('daisy')
+  if (!preview) throw new Error('the daisy has no preview')
+  const html = renderToStaticMarkup(
+    <AccessoryThumb frame={preview.frame} box={preview.box} thumb={preview.thumb} sizes="(min-width: 600px) 18vw, 24vw" />,
+  )
+
+  it('shows the dedicated picture whole, not a crop of the frame Koa wears', () => {
+    expect(html).toContain('src="/characters/accessories/daisy@thumb.webp"')
+    expect(html).toContain('class="accessory-thumb__picture"')
+    expect(html).not.toContain('daisy@idle')
+    expect(html).not.toContain('srcSet')
+    expect(html).not.toContain('--thumb-img-')
+  })
+
+  it('keeps the box shape of the crop it replaces', () => {
+    expect(html).toContain('--thumb-aspect:86 / 84')
+    expect(html).toContain('width="86"')
+    expect(html).toContain('height="84"')
+  })
+
+  it('is decorative: the card names the item', () => {
+    expect(html).toMatch(/^<span class="accessory-thumb"[^>]*aria-hidden="true"/)
+    expect(html).toContain('alt=""')
+  })
+})
+
+describe('AccessoryThumb without a dedicated picture', () => {
+  it('renders the beanie crop exactly as before when thumb is undefined', () => {
+    const preview = accessoryPreview('beanie')
+    if (!preview) throw new Error('the beanie has no preview')
+    const sizes = '(min-width: 600px) 18vw, 24vw'
+    expect(renderToStaticMarkup(<AccessoryThumb frame={preview.frame} box={preview.box} thumb={preview.thumb} sizes={sizes} />)).toBe(
+      renderToStaticMarkup(<AccessoryThumb frame={preview.frame} box={preview.box} sizes={sizes} />),
+    )
+    expect(preview.thumb).toBeUndefined()
+  })
+})

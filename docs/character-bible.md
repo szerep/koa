@@ -82,6 +82,7 @@ Produce a single canonical asset, `koa_idle_neutral`: front-facing, sitting, at 
 In order: `koa_study_focused` (+ its blink frame), `koa_rest_sleepy`, `koa_celebrate_excited`, `koa_wave_happy`. Each is generated with the **Master as its image reference**, then reviewed side by side with the Master on the review page (same scale, same ground line). A pose that fails gets regenerated. It is never "fixed later in the UI".
 
 **Gate 3: Accessories.** These start only after the base poses are locked. Begin with **two** items (beanie and round glasses) to prove the layering system (§5), then add the rest of the sheet's set (cap, scarf, headphones, flower, explorer hat) one at a time.
+- **As built:** the beanie and the round glasses (Phase 11), the daisy (the sheet's flower; Phase 13 Step 1, 2026-11-29). The daisy is not an ImageGen edit of the Master: the owner generated the flower on its own, and `scripts/art/compose_daisy_v01.py` placed it on an untouched copy of the Master (glow removed by alpha, scaled to 80 px, nothing drawn, no shadow) before the usual cut. It sits on the grey fur of Koa's left ear, upper outer part, a little inside the ear's light outer fringe (on the fringe the ivory petals can't be told from the fur and the cut loses them). Its Shop/Wardrobe picture is drawn from the same source at a higher resolution (`make_daisy_thumb.py`); Koa wears only the overlay frames.
 
 **Later (Phase 7):** drink, leaf, look-left/right, scratch-ear, show-off, sleepy. These go through the same Gate 2 process.
 
@@ -163,7 +164,7 @@ Accessories are **separate transparent images stacked on the pose image**. Each 
   - `outfit` items (hoodie recolors) replace the pose's base and blink frames.
 - **Slots:** each shop item has one slot (`head`, `face`, `neck`, `ear` or `body`), and Koa wears one item per slot.
 - **Poses:** an item without a frame for the current pose is simply not drawn in that pose. Pose-specific variants (`<id>@rest`) can be added item by item.
-- **Missing art is never substituted.** As of Phase 6, no accessory artwork existed; since Phase 11 **only the beanie and the round glasses have approved artwork** (idle front overlays), and the other seven items are drawn nowhere. The full list of required files is in `docs/phase-6/accessory-assets.md`.
+- **Missing art is never substituted.** As of Phase 6, no accessory artwork existed; since Phase 11 the beanie and the round glasses, and since Phase 13 Step 1 the daisy, **have approved artwork** (idle front overlays), and the other six items are drawn nowhere. The full list of required files is in `docs/phase-6/accessory-assets.md`.
 - **Clothes = hoodie recolors (option A, approved).** Each colorway needs a full pose set: a base and a blink frame per pose.
   - **Deferred decision:** the recolors *could* be made the way the blink frame was, by recoloring only the hoodie region of the approved Master in code. That counts as new character art, so it waits for explicit approval.
   - The rejected options were B (overlays worn over the hoodie) and C (a hoodie-less base koala).
