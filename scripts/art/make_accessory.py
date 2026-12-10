@@ -15,6 +15,11 @@ Phase 13 reviews candidates with `--review-dir art/review-phase13 --public-dir a
 so a candidate's WebPs go there only when the item is approved and wired. The review's combination
 row finds approved items in the app's folder.
 
+`extract --exact` (Phase 13 Step 2) is for a finished composition prepared by hand on the Master's
+canvas (the owner's Photoshop export): there is nothing to cut. The overlay is every pixel where the
+candidate differs from the Master, solved so that the Master with the overlay drawn over it gives the
+candidate back (see `exact_overlay`). The candidate must be 1024x1536 and sit on the Master exactly.
+
 Every step re-runs the checks; any failure exits non-zero and writes nothing to public/.
 
 Checks (all must pass):
@@ -34,6 +39,7 @@ from the 1024 export like the beanie's and the glasses'), its headroom and both 
 app's paint order) and prints how many pixels it shares with each of them.
 
 Usage:  python -I scripts/art/make_accessory.py extract beanie art/accessories/candidates/beanie_v01.png
+        python -I scripts/art/make_accessory.py extract knit-scarf <composition.png> --exact
         python -I scripts/art/make_accessory.py export beanie
         python -I scripts/art/make_accessory.py review beanie
 Options: --art-dir, --public-dir, --review-dir (used to dry-run the pipeline outside the repo).
@@ -59,7 +65,8 @@ APP_ACCESSORIES = ROOT / "public" / "characters" / "accessories"
 CREAM = (249, 238, 225)  # --cream-100
 DARK = (52, 44, 40)      # a dark review background (not an app color)
 
-# Per item, in Master (source) pixels. Only the items being produced are listed (Phase 11: two).
+# Per item, in Master (source) pixels. Only the items being produced are listed (Phase 11: two;
+# Phase 13 adds one per step).
 ITEMS = {
     "beanie": {
         "kind": "hat",
@@ -112,6 +119,33 @@ ITEMS = {
         # Review close-up on the house grid (y0, y1, x0, x1): the left ear and the side of the head.
         "closeup": (420, 880, 500, 1010),
     },
+    # Phase 13 Step 2 (docs/phase-13/step-2-knit-scarf.md): a cocoa knit scarf wrapped under the
+    # muzzle, over the hoodie neckline, one end hanging in front (the reference sheet's "Scarf").
+    "knit-scarf": {
+        "kind": "neck",
+        "slot": "neck",
+        # Allowed region (plan.md §2, confirmed against the Master): from just below the mouth (its
+        # line ends at y = 961; the muzzle's lowest point is y = 1044) down to the paws below the
+        # hoodie's hem (y = 1280), a little wider than the shoulders (x 232-788). The blink edit
+        # ends at y = 892, so the scarf can never reach the eyes. Widened at wiring (2026-12-10) from
+        # y 990-1300 to hold the approved manual composition exactly (step-2-knit-scarf.md §17): its
+        # soft edge reaches y 965 in the fur under the chin and its shadow y 1324 on the right paw.
+        "region": (200, 964, 830, 1330),
+        # Cocoa (#8b5e3c is hue 26°, saturation 0.57) and its knit shades (saturation 0.41-0.60).
+        # The fur, the muzzle and the shadow under it are warm too (hue 15-30°) but at most about
+        # 0.35 saturated, and the hoodie is hue 40° and up: about 0.1% of the Master's pixels in the
+        # region fall in this rule.
+        "hue": (10, 38),
+        "min_sat": 0.40,
+        "swatch": (0x8B, 0x5E, 0x3C),
+        # Review close-up on the house grid (y0, y1, x0, x1): the muzzle, the neck and the chest.
+        "closeup": (872, 1249, 201, 827),
+        # The combination row reaches down to the chest (the default stops at the shoulders), so
+        # the scarf is seen whole with the head and face items above it.
+        "combo_rows": (380, 1260),
+        # The extract debug panels show the muzzle down to the hoodie's hem (the default shows the head).
+        "panel_rows": (900, 1340),
+    },
 }
 # The app's paint order: Koa wears one item per slot, drawn in this order (`wornItemIds`, Phase 12).
 SLOTS = ("head", "face", "neck", "ear", "body")
@@ -122,6 +156,10 @@ BOUNDS_ALPHA = 32
 BOUNDS_PAD = 8
 # The review close-up for items without their own: the head (house grid y0, y1, x0, x1).
 HEAD_CLOSEUP = (380, 900, 170, 854)
+# The review's combination row for items without their own (house grid y0, y1): the head and shoulders.
+COMBO_ROWS = (380, 1080)
+# The extract debug panels for items without their own (Master px y0, y1): the head.
+PANEL_ROWS = (380, 1000)
 TUFT_BOX = (420, 530, 620, 640)  # the crown tuft and the top of the crown, Master pixels
 
 
@@ -347,6 +385,94 @@ def cut_item(cfg, changed, item_color, a_c):
     return solid, out_a
 
 
+def exact_overlay(cand, master):
+    """The overlay of a finished composition (`extract --exact`): drawn over the Master, it gives the
+    candidate back. Returns (overlay RGBA uint8, changed mask, pixels the candidate makes less opaque).
+
+    Changed = the alpha differs, or the colour differs where the candidate is visible. For each
+    changed pixel the overlay takes the least alpha that reproduces both the candidate's alpha and its
+    colour ("over", premultiplied: A = a + A_m (1 - a), C = c a + C_m A_m (1 - a)), so a shadow over
+    the hoodie becomes a translucent dark layer and the Master's texture under it stays. Where the
+    candidate is fully opaque the overlay is the candidate's own pixel. An overlay can only add
+    opacity: a pixel the candidate makes less opaque than the Master can't be reproduced and is
+    returned for the caller to report. Unchanged pixels are fully transparent.
+    """
+    p, m = cand.astype(np.float64), master.astype(np.float64)
+    a_p, a_m = p[..., 3] / 255.0, m[..., 3] / 255.0
+    changed = (p[..., 3] != m[..., 3]) | (np.any(p[..., :3] != m[..., :3], axis=-1) & (p[..., 3] > 0))
+    lighter = changed & (p[..., 3] < m[..., 3])
+    target = p[..., :3] * a_p[..., None]          # premultiplied candidate
+    under = m[..., :3] * a_m[..., None]           # premultiplied Master
+    d = target - under
+    with np.errstate(divide="ignore", invalid="ignore"):
+        need_alpha = np.where(a_m < 1.0, (a_p - a_m) / (1.0 - a_m), 0.0)
+        need_dark = np.where(d < 0, -d / np.maximum(under, 1e-9), 0.0).max(-1)
+        need_light = np.where(d > 0, d / np.maximum(255.0 - under, 1e-9), 0.0).max(-1)
+    a = np.clip(np.maximum(np.maximum(need_alpha, need_dark), need_light), 0.0, 1.0)
+    a = np.ceil(np.round(a * 255.0, 6)) / 255.0   # 8-bit alpha, rounded up so the colour stays in range
+    a = np.where(changed, a, 0.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rgb = np.where(a[..., None] > 0, (target - under * (1.0 - a[..., None])) / a[..., None], 0.0)
+    out = np.dstack([np.clip(np.rint(rgb), 0, 255), np.rint(a * 255.0)]).astype(np.uint8)
+    out[out[..., 3] == 0] = 0
+    return out, changed, lighter
+
+
+def extract_exact(item, candidate_path, art_dir, review_dir):
+    """`extract --exact`: a finished composition on the Master's canvas becomes its overlay as is."""
+    master = load_rgba(MASTER)
+    blink = load_rgba(MASTER_BLINK)
+    cand_img = Image.open(candidate_path).convert("RGBA")
+    if cand_img.size != (1024, 1536):
+        sys.exit(f"[{item}] --exact needs a 1024x1536 composition on the Master's canvas; this one is {cand_img.size}")
+    cand = np.array(cand_img)
+    err, scale, dx, dy = align(master, cand.astype(np.float64), cand[..., 3] / 255.0)
+    print(f"[{item}] exact composition: alignment scale {scale:.3f}, shift ({dx}, {dy}) px, body mismatch {err:.1f} gray levels")
+    if scale != 1.0 or dx != 0 or dy != 0:
+        sys.exit(f"[{item}] --exact needs the composition to sit on the Master exactly (scale 1, no shift)")
+    overlay, changed, lighter = exact_overlay(cand, master.astype(np.uint8))
+    print(f"[{item}] {int(changed.sum())} px differ from the Master; the overlay keeps all of them (no cut, no feather)")
+    failures = check_overlay(item, overlay.astype(np.float64), master, blink)
+    if lighter.any():
+        failures.append(f"exact: {int(lighter.sum())} px are less opaque than the Master; an overlay can't reproduce them")
+    back = np.array(Image.alpha_composite(Image.fromarray(master.astype(np.uint8), "RGBA"),
+                                          Image.fromarray(overlay, "RGBA"))).astype(int)
+    c = cand.astype(int)
+    # Straight colour means nothing where a pixel is almost transparent: compare premultiplied, and as
+    # seen over the app's cream.
+    rgb_err = np.abs(back[..., :3] * back[..., 3:4] - c[..., :3] * c[..., 3:4]).max(-1).max(initial=0) / 255.0
+    alpha_err = int(np.abs(back[..., 3] - c[..., 3]).max(initial=0))
+    cream = np.array(CREAM, float)
+    seen = [x[..., :3] * x[..., 3:4] / 255.0 + cream * (1 - x[..., 3:4] / 255.0) for x in (back, c)]
+    cream_err = np.abs(seen[0] - seen[1]).max(-1)
+    outside = np.any(back != master.astype(int), axis=-1) & (overlay[..., 3] == 0)
+    print(f"[{item}] the Master with the overlay vs the composition: premultiplied colour within {rgb_err:.1f}, "
+          f"alpha within {alpha_err} levels; over cream within {cream_err.max():.1f} ({int((cream_err > 2).sum())} px over 2); "
+          f"pixels changed outside the overlay: {int(outside.sum())}")
+    if outside.any():
+        failures.append(f"exact: {int(outside.sum())} px outside the overlay differ from the Master")
+    print(f"[{item}] {color_report(item, overlay.astype(np.float64))}")
+
+    review_dir.mkdir(parents=True, exist_ok=True)
+    h, w = master.shape[:2]
+    mask_view = flat((0, 0, 0), h, w)
+    mask_view[changed] = [141, 164, 124, 255]
+    ov = overlay.astype(np.float64)
+    panels = [over(cand.astype(np.float64), checker(h, w)), mask_view, over(ov, checker(h, w)),
+              over(ov, over(master, flat(CREAM, h, w)))]
+    y0, y1 = ITEMS[item].get("panel_rows", PANEL_ROWS)
+    to_image(np.concatenate([p[y0:y1] for p in panels], axis=1)).convert("RGB").save(review_dir / f"{item}_extract.png")
+    print(f"[{item}] debug panels: {review_dir / f'{item}_extract.png'} (composition | changed | overlay | over the Master)")
+    if failures:
+        for f in failures:
+            print(f"  FAIL {f}")
+        sys.exit(1)
+    art_dir.mkdir(parents=True, exist_ok=True)
+    out = art_dir / f"{item}@idle.master.png"
+    Image.fromarray(overlay, "RGBA").save(out)
+    print(f"[{item}] overlay written: {out}  ({int((overlay[..., 3] > 0).sum())} px)")
+
+
 def extract(item, candidate_path, art_dir, review_dir):
     cfg = ITEMS[item]
     master = load_rgba(MASTER)
@@ -429,7 +555,8 @@ def extract(item, candidate_path, art_dir, review_dir):
         over(overlay, checker(h, w)),
         over(overlay, over(master, flat(CREAM, h, w))),
     ]
-    sheet = np.concatenate([p[380:1000] for p in panels], axis=1)
+    y0, y1 = cfg.get("panel_rows", PANEL_ROWS)
+    sheet = np.concatenate([p[y0:y1] for p in panels], axis=1)
     to_image(sheet).convert("RGB").save(review_dir / f"{item}_extract.png")
     print(f"[{item}] debug panels: {review_dir / f'{item}_extract.png'} (aligned candidate | changed + kept | overlay | over the Master)")
 
@@ -671,7 +798,7 @@ def review(item, public_dir, review_dir):
     partners = list(overlaps)
     if partners:
         combos = [[item, other] for other in partners] + ([[item, *partners]] if len(partners) > 1 else [])
-        crop = (slice(380, 1080), slice(80, 944))
+        crop = (slice(*ITEMS[item].get("combo_rows", COMBO_ROWS)), slice(80, 944))
         cells = []
         for combo in combos:
             stacked = over(neutral, flat(CREAM, h, w))
@@ -710,11 +837,15 @@ def main():
     parser.add_argument("--art-dir", type=Path, default=ROOT / "art" / "accessories")
     parser.add_argument("--public-dir", type=Path, default=ROOT / "public" / "characters" / "accessories")
     parser.add_argument("--review-dir", type=Path, default=ROOT / "art" / "review-phase11")
+    parser.add_argument("--exact", action="store_true",
+                        help="extract: the candidate is a finished composition on the Master's canvas; keep every changed pixel")
     args = parser.parse_args()
+    if args.exact and args.step != "extract":
+        parser.error("--exact is an extract option")
     if args.step == "extract":
         if not args.candidate:
             parser.error("extract needs the candidate PNG")
-        extract(args.item, Path(args.candidate), args.art_dir, args.review_dir)
+        (extract_exact if args.exact else extract)(args.item, Path(args.candidate), args.art_dir, args.review_dir)
     elif args.step == "export":
         export(args.item, args.art_dir, args.public_dir)
     else:

@@ -58,8 +58,23 @@ describe('accessory artwork (Phase 11)', () => {
     })
   })
 
+  it('registers the knit scarf as a front overlay with the exported idle frames (Phase 13)', () => {
+    expect(hasAccessoryArt('knit-scarf')).toBe(true)
+    expect(accessoryArt['knit-scarf']).toEqual({
+      kind: 'overlay',
+      layer: 'front',
+      frames: { idle: accessoryFrame('knit-scarf', 'idle') },
+      bounds: { x: 278, y: 935, width: 471, height: 297 },
+      thumb: '/characters/accessories/knit-scarf@thumb.webp',
+    })
+    expect(accessoryFrame('knit-scarf', 'idle')).toEqual({
+      src: '/characters/accessories/knit-scarf@idle.webp',
+      srcSmall: '/characters/accessories/knit-scarf@idle-512.webp',
+    })
+  })
+
   it('has no artwork for any other item yet (missing art is never substituted)', () => {
-    const withArt = ['beanie', 'round-glasses', 'daisy']
+    const withArt = ['beanie', 'round-glasses', 'daisy', 'knit-scarf']
     expect(Object.keys(accessoryArt)).toEqual(withArt)
     for (const item of catalog.filter((i) => !withArt.includes(i.id))) {
       expect(hasAccessoryArt(item.id)).toBe(false)
@@ -74,6 +89,7 @@ describe('accessory artwork (Phase 11)', () => {
     expect(glasses?.slot).toBe('face')
     expect(glasses?.category).toBe('glasses')
     expect(catalog.find((i) => i.id === 'daisy')?.slot).toBe('ear')
+    expect(catalog.find((i) => i.id === 'knit-scarf')?.slot).toBe('neck')
     for (const id of Object.keys(accessoryArt)) {
       expect(catalog.some((i) => i.id === id)).toBe(true)
     }
@@ -115,6 +131,20 @@ describe('accessory bounds (Shop picture and bubble headroom)', () => {
     expect(d.y + d.height).toBeLessThan(739)
   })
 
+  it('keeps the knit scarf bounds around the neck, inside the figure, below the glasses, about the axis', () => {
+    const art = accessoryArt['knit-scarf']
+    const s = art.kind === 'overlay' ? art.bounds : undefined
+    expect(s).toBeDefined()
+    if (!s) return
+    const fig = koalaPoses.idle.figure
+    expect(s.x).toBeGreaterThan(fig.x)
+    expect(s.x + s.width).toBeLessThan(fig.x + fig.width)
+    // Below the round glasses' box (it ends at canvas row 897) and above the figure's bottom.
+    expect(s.y).toBeGreaterThan(739 + 158)
+    expect(s.y + s.height).toBeLessThan(fig.y + fig.height)
+    expect(Math.abs(s.x + s.width / 2 - 512)).toBeLessThanOrEqual(8)
+  })
+
   it('crops the Shop picture from the same idle frame Koa wears', () => {
     expect(accessoryPreview('beanie')).toEqual({
       frame: accessoryFrame('beanie', 'idle'),
@@ -130,8 +160,17 @@ describe('accessory bounds (Shop picture and bubble headroom)', () => {
       box: { x: 733, y: 610, width: 86, height: 84 },
       thumb: '/characters/accessories/daisy@thumb.webp',
     })
-    // Only the daisy has one: the beanie and the glasses are cropped from their frames as before.
-    expect(Object.entries(accessoryArt).filter(([, art]) => art.kind === 'overlay' && art.thumb).map(([id]) => id)).toEqual(['daisy'])
+    // The scarf's overlay holds the composition's surrounding pixels: the owner's preview image is shown instead.
+    expect(accessoryPreview('knit-scarf')).toEqual({
+      frame: accessoryFrame('knit-scarf', 'idle'),
+      box: { x: 278, y: 935, width: 471, height: 297 },
+      thumb: '/characters/accessories/knit-scarf@thumb.webp',
+    })
+    // Only the daisy and the scarf have one: the beanie and the glasses are cropped from their frames.
+    expect(Object.entries(accessoryArt).filter(([, art]) => art.kind === 'overlay' && art.thumb).map(([id]) => id)).toEqual([
+      'daisy',
+      'knit-scarf',
+    ])
     expect(accessoryPreview('cap')).toBeNull()
     expect(accessoryPreview('unknown-item')).toBeNull()
   })
@@ -154,6 +193,12 @@ describe('accessory bounds (Shop picture and bubble headroom)', () => {
     expect(headroomAbove(['daisy'])).toBe(0)
     expect(bubbleLiftPercent(['daisy'])).toBe(0)
     expect(headroomAbove(['beanie', 'round-glasses', 'daisy'])).toBe(101)
+  })
+
+  it('lets the knit scarf add no headroom, alone or with every other item that has art', () => {
+    expect(headroomAbove(['knit-scarf'])).toBe(0)
+    expect(bubbleLiftPercent(['knit-scarf'])).toBe(0)
+    expect(headroomAbove(['beanie', 'round-glasses', 'knit-scarf', 'daisy'])).toBe(101)
   })
 
   it('lifts the speech bubble by that headroom, as a share of the figure height', () => {

@@ -100,6 +100,11 @@ export const PRECACHE_FIXED = [
   'characters/accessories/daisy@idle-512.webp',
   // The daisy's Shop/Wardrobe picture (its box is too small to crop sharply; manifest `thumb`).
   'characters/accessories/daisy@thumb.webp',
+  // Phase 13 Step 2.
+  'characters/accessories/knit-scarf@idle.webp',
+  'characters/accessories/knit-scarf@idle-512.webp',
+  // The scarf's Shop/Wardrobe picture (the owner's preview image; manifest `thumb`).
+  'characters/accessories/knit-scarf@thumb.webp',
 ]
 
 /** Files in assets/ that must all be precached (JS, CSS, fonts), except the online-only font subsets below. */

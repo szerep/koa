@@ -86,7 +86,8 @@ export type AccessoryArt =
       /**
        * A dedicated Shop/Wardrobe picture of exactly `bounds`, at a higher resolution than the frame
        * (an image with the box's aspect ratio). Only for items whose box is too small to crop sharply
-       * (the daisy, Phase 13). Never drawn on Koa: the frames above are.
+       * (the daisy, Phase 13) or whose overlay doesn't stand on its own without Koa (the cocoa scarf).
+       * Never drawn on Koa: the frames above are.
        */
       thumb?: string
     }
@@ -136,6 +137,22 @@ export const accessoryArt: Readonly<Record<string, AccessoryArt>> = {
     // the Wardrobe show this picture of the same box, made from the source artwork at 3x
     // (scripts/art/make_daisy_thumb.py; docs/phase-13/step-1-daisy.md §8).
     thumb: '/characters/accessories/daisy@thumb.webp',
+  },
+  // Phase 13 Step 2 (the owner's manual composition knit-scarf_manual_v01, approved 2026-12-10):
+  // wrapped under the muzzle, one end hanging in front, with its contact shadows; drawn above the
+  // base and blink frames and the head and face items, below the daisy (the neck slot). Shares no
+  // pixels with the beanie, the round glasses or the daisy; adds no headroom.
+  'knit-scarf': {
+    kind: 'overlay',
+    layer: 'front',
+    frames: { idle: accessoryFrame('knit-scarf', 'idle') },
+    // Measured from knit-scarf@idle.webp (opaque x 286–740, y 943–1223), plus 8 px.
+    bounds: { x: 278, y: 935, width: 471, height: 297 },
+    // The overlay holds the composition's surrounding pixels (hoodie, fur, drawstring), which float
+    // without Koa under them, so the Shop and the Wardrobe show the owner's approved preview image
+    // instead, on a canvas of the box's shape (scripts/art/make_knit_scarf_thumb.py;
+    // docs/phase-13/step-2-knit-scarf.md §18).
+    thumb: '/characters/accessories/knit-scarf@thumb.webp',
   },
 }
 

@@ -12,7 +12,7 @@ import {
 
 /**
  * Phase 13: the combined accessory-art journey (docs/phase-13/plan.md, decision 8). One test for the
- * batch-2 items, extended as each one is wired (Step 1: the daisy). Each item shows its own art in
+ * batch-2 items, extended as each one is wired (Step 1: the daisy; Step 2: the cocoa scarf). Each item shows its own art in
  * the Shop and the Wardrobe, and Koa wears it with the approved beanie and round glasses: stacked on
  * the same box in the app's paint order (head, face, neck, ear, body), sharing no pixels.
  */
@@ -23,6 +23,8 @@ const ACCESSORIES = '/characters/accessories'
 const frameOf = (id: string) => `${ACCESSORIES}/${id}@idle.webp`
 /** The daisy's dedicated Shop/Wardrobe picture: its manifest box at 3x (258x252). */
 const DAISY_PICTURE = `${ACCESSORIES}/daisy@thumb.webp`
+/** The cocoa scarf's Shop/Wardrobe picture: the owner's preview image on its manifest box (471x297). */
+const SCARF_PICTURE = `${ACCESSORIES}/knit-scarf@thumb.webp`
 
 const koa = (page: Page) => page.getByRole('button', { name: 'Koa the koala. Tap to say hi.' })
 const status = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text })
@@ -36,10 +38,11 @@ async function openCategory(page: Page, category: string) {
 }
 
 /**
- * Earns 410 coins the way a user would: three 120-minute focus sessions (360) with their short
- * breaks, the first one also meeting the daily goal (+50). No cycle bonus (the cycle is 4).
+ * Earns 560 coins the way a user would: four 120-minute focus sessions (480) with their short
+ * breaks, the first one also meeting the daily goal (+50), the fourth completing the cycle (the
+ * cycle bonus, capped at +30).
  */
-async function earn410(page: Page) {
+async function earn560(page: Page) {
   await goTo(page, 'Settings')
   await typeSetting(page, 'Focus', 120)
   await goTo(page, 'Home')
@@ -48,7 +51,9 @@ async function earn410(page: Page) {
   await runSession(page, 120)
   await runSession(page, 5)
   await runSession(page, 120)
-  await expectCoins(page, 410)
+  await runSession(page, 5)
+  await runSession(page, 120)
+  await expectCoins(page, 560)
 }
 
 /**
@@ -91,15 +96,15 @@ async function sharedPixels(page: Page, a: string, b: string): Promise<number> {
 }
 
 test.describe('accessory art (Phase 13)', () => {
-  // Three real focus sessions and three purchases: like the Wardrobe journeys, WebKit gets the
+  // Four real focus sessions and four purchases: like the Wardrobe journeys, WebKit gets the
   // slow-test allowance in a full parallel run. Nothing waits on a timer.
   test.slow(({ browserName }) => browserName === 'webkit', 'WebKit is slow in a full parallel run')
 
-  test('the daisy shows its own art and Koa wears it with the beanie and the round glasses, drawn last, sharing no pixels', async ({
+  test('the daisy and the cocoa scarf show their own art and Koa wears them with the beanie and the round glasses, in paint order, sharing no pixels', async ({
     page,
   }) => {
     await openKoa(page)
-    await earn410(page)
+    await earn560(page)
 
     // The Shop card shows the daisy's dedicated picture (its box is too small to crop the frame
     // sharply; docs/phase-13/step-1-daisy.md §8), not the swatch.
@@ -116,10 +121,24 @@ test.describe('accessory art (Phase 13)', () => {
     await expect(daisyCard.locator('.item-card__swatch')).toHaveCount(0)
     await expect(daisyCard).not.toContainText('Artwork coming soon')
 
+    // The scarf's card shows its dedicated picture (the owner's preview image; its overlay holds the
+    // composition's surrounding pixels), not the overlay and not the swatch.
+    await openCategory(page, 'Scarves')
+    const scarfCard = itemCard(page, 'Cocoa scarf')
+    const scarfPicture = scarfCard.locator('.accessory-thumb img')
+    await expect(scarfPicture).toHaveAttribute('src', SCARF_PICTURE)
+    await expect(scarfPicture).toHaveJSProperty('complete', true)
+    expect(await scarfPicture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(471)
+    const scarfShown = await scarfPicture.evaluate((i) => i.getBoundingClientRect().width * window.devicePixelRatio)
+    expect(scarfShown).toBeLessThanOrEqual(471 * 1.1)
+    await expect(scarfCard.locator('.item-card__swatch')).toHaveCount(0)
+    await expect(scarfCard).not.toContainText('Artwork coming soon')
+
     await buy(page, 'Extras', 'Daisy', 80)
     await buy(page, 'Hats', 'Sage beanie', 120)
     await buy(page, 'Glasses', 'Round glasses', 180)
-    await expectCoins(page, 30)
+    await buy(page, 'Scarves', 'Cocoa scarf', 140)
+    await expectCoins(page, 40)
 
     // The Wardrobe tile shows the art too, and no item is waiting for artwork.
     await openWardrobe(page, 'Shop')
@@ -127,11 +146,15 @@ test.describe('accessory art (Phase 13)', () => {
     await expect(tile).toHaveAttribute('aria-pressed', 'true')
     await expect(tile).not.toContainText('Artwork coming soon')
     await expect(tile.locator('img')).toHaveAttribute('src', DAISY_PICTURE)
+    const scarfTile = closetTile(page, 'Neck', 'Cocoa scarf')
+    await expect(scarfTile).toHaveAttribute('aria-pressed', 'true')
+    await expect(scarfTile).not.toContainText('Artwork coming soon')
+    await expect(scarfTile.locator('img')).toHaveAttribute('src', SCARF_PICTURE)
     await expect(page.getByText('Artwork for some items is still being made.', { exact: false })).toHaveCount(0)
 
-    // On Home: base, blink, then the items in paint order (head, face, ear), all on one box.
+    // On Home: base, blink, then the items in paint order (head, face, neck, ear), all on one box.
     await goTo(page, 'Home')
-    const worn = ['beanie', 'round-glasses', 'daisy'].map(frameOf)
+    const worn = ['beanie', 'round-glasses', 'knit-scarf', 'daisy'].map(frameOf)
     for (const src of worn) {
       const img = koa(page).locator(`img[src="${src}"]`)
       await expect(img).toHaveJSProperty('complete', true)
@@ -152,6 +175,11 @@ test.describe('accessory art (Phase 13)', () => {
     await expect(koa(page).locator('img[src*="@thumb"]')).toHaveCount(0)
     const daisyLayer = koa(page).locator(`img[src="${frameOf('daisy')}"]`)
     await expect(daisyLayer).toHaveAttribute('srcset', `${ACCESSORIES}/daisy@idle-512.webp 512w, ${ACCESSORIES}/daisy@idle.webp 1024w`)
+    const scarfLayer = koa(page).locator(`img[src="${frameOf('knit-scarf')}"]`)
+    await expect(scarfLayer).toHaveAttribute(
+      'srcset',
+      `${ACCESSORIES}/knit-scarf@idle-512.webp 512w, ${ACCESSORIES}/knit-scarf@idle.webp 1024w`,
+    )
     const base = layers[0]
     for (const layer of layers.slice(1)) {
       expect(Math.abs(layer.x - base.x)).toBeLessThan(0.5)
@@ -163,5 +191,9 @@ test.describe('accessory art (Phase 13)', () => {
     // The daisy covers nothing of the beanie or the glasses (the review's 0 px, in the browser's decode).
     expect(await sharedPixels(page, frameOf('daisy'), frameOf('beanie'))).toBe(0)
     expect(await sharedPixels(page, frameOf('daisy'), frameOf('round-glasses'))).toBe(0)
+    // Nor does the scarf, its contact shadows included.
+    for (const other of ['beanie', 'round-glasses', 'daisy']) {
+      expect(await sharedPixels(page, frameOf('knit-scarf'), frameOf(other))).toBe(0)
+    }
   })
 })

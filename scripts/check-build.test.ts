@@ -162,7 +162,7 @@ describe('checkNoDevTools', () => {
 })
 
 describe('checkPrecache', () => {
-  /** A build like today's: shell, hashed assets, the 4 Koa frames, the 6 accessory frames and the daisy's picture, plus files that are never precached. */
+  /** A build like today's: shell, hashed assets, the 4 Koa frames, the 8 accessory frames and the daisy's and the scarf's pictures, plus files that are never precached. */
   const build = [
     ...PRECACHE_FIXED.map((p) => file(p, 10_000)),
     file('assets/index-abc.js', 460_000),
@@ -191,7 +191,7 @@ describe('checkPrecache', () => {
   it('accepts exactly the expected entries and sums their size', () => {
     const { errors, bytes } = checkPrecache(good, build)
     expect(errors).toEqual([])
-    expect(bytes).toBe(14 * 10_000 + 460_000 + 5_000 + 32_000 + 30_000 + 31_000)
+    expect(bytes).toBe(17 * 10_000 + 460_000 + 5_000 + 32_000 + 30_000 + 31_000)
   })
 
   it('fails without a precache list', () => {
@@ -199,8 +199,8 @@ describe('checkPrecache', () => {
     expect(checkPrecache([], build).errors[0]).toContain('no precache list')
   })
 
-  it('lists the shell, the 4 Koa frames and exactly the approved accessory frames (beanie, round glasses, daisy) and the daisy picture', () => {
-    expect(PRECACHE_FIXED).toHaveLength(14)
+  it('lists the shell, the 4 Koa frames and exactly the approved accessory frames (beanie, round glasses, daisy, knit scarf) and their two pictures', () => {
+    expect(PRECACHE_FIXED).toHaveLength(17)
     expect(PRECACHE_FIXED.filter((p) => p.startsWith('characters/accessories/'))).toEqual([
       'characters/accessories/beanie@idle.webp',
       'characters/accessories/beanie@idle-512.webp',
@@ -209,13 +209,16 @@ describe('checkPrecache', () => {
       'characters/accessories/daisy@idle.webp',
       'characters/accessories/daisy@idle-512.webp',
       'characters/accessories/daisy@thumb.webp',
+      'characters/accessories/knit-scarf@idle.webp',
+      'characters/accessories/knit-scarf@idle-512.webp',
+      'characters/accessories/knit-scarf@thumb.webp',
     ])
   })
 
   it('rejects an accessory frame that is not approved yet', () => {
-    const scarf = 'characters/accessories/knit-scarf@idle.webp'
-    const { errors } = checkPrecache([...good, scarf], [...build, file(scarf)])
-    expect(errors).toEqual([`precache: ${scarf} is not an expected entry`])
+    const cap = 'characters/accessories/cap@idle.webp'
+    const { errors } = checkPrecache([...good, cap], [...build, file(cap)])
+    expect(errors).toEqual([`precache: ${cap} is not an expected entry`])
   })
 
   it('requires the shell, the manifest, the favicon, every Koa frame and every accessory frame', () => {

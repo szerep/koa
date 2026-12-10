@@ -81,3 +81,24 @@ describe('AccessoryThumb without a dedicated picture', () => {
     expect(preview.thumb).toBeUndefined()
   })
 })
+
+describe('AccessoryThumb for the cocoa scarf (the owner\'s preview image, Phase 13)', () => {
+  const preview = accessoryPreview('knit-scarf')
+  if (!preview) throw new Error('the scarf has no preview')
+  const html = renderToStaticMarkup(
+    <AccessoryThumb frame={preview.frame} box={preview.box} thumb={preview.thumb} sizes="(min-width: 600px) 18vw, 24vw" />,
+  )
+
+  it('shows the preview image whole, not a crop of the overlay Koa wears', () => {
+    expect(html).toContain('src="/characters/accessories/knit-scarf@thumb.webp"')
+    expect(html).toContain('class="accessory-thumb__picture"')
+    expect(html).not.toContain('knit-scarf@idle')
+    expect(html).not.toContain('--thumb-img-')
+  })
+
+  it('keeps the box shape', () => {
+    expect(html).toContain('--thumb-aspect:471 / 297')
+    expect(html).toContain('width="471"')
+    expect(html).toContain('height="297"')
+  })
+})
